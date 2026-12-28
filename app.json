@@ -13,7 +13,6 @@
     },
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "2",
       "infoPlist": {
         "NSCameraUsageDescription": "Camera access is required to capture timestamped photos and videos.",
         "NSMicrophoneUsageDescription": "Microphone access is required to record video with audio.",
@@ -23,7 +22,6 @@
     },
     "android": {
       "package": "com.arnavkhari.gridproof",
-      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",
