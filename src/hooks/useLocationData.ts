@@ -108,17 +108,34 @@ export function useLocationData(enabled: boolean): LocationData {
   const applyLocationObject = useCallback(
     (loc: Location.LocationObject, forceGeocode = false) => {
       const { latitude, longitude, altitude, speed, accuracy } = loc.coords;
-      setState((prev) => ({
-        ...prev,
-        latitude,
-        longitude,
-        altitude: altitude ?? prev.altitude,
-        speedMs: speed ?? prev.speedMs,
-        accuracy: accuracy ?? prev.accuracy,
-        status: 'locked',
-        servicesDisabled: false,
-        mocked: Boolean(loc.mocked),
-      }));
+      const mocked = Boolean(loc.mocked);
+      setState((prev) => {
+        if (
+          prev.status === 'locked' &&
+          !prev.servicesDisabled &&
+          prev.mocked === mocked &&
+          prev.latitude !== null &&
+          prev.longitude !== null
+        ) {
+          const moved = approxDistanceMeters(prev.latitude, prev.longitude, latitude, longitude);
+          const accDelta = Math.abs((accuracy ?? 0) - (prev.accuracy ?? 0));
+          const altDelta = Math.abs((altitude ?? 0) - (prev.altitude ?? 0));
+          if (moved < 2 && accDelta < 2 && altDelta < 1) {
+            return prev; // Skip identical update to keep camera UI 60/120fps smooth
+          }
+        }
+        return {
+          ...prev,
+          latitude,
+          longitude,
+          altitude: altitude ?? prev.altitude,
+          speedMs: speed ?? prev.speedMs,
+          accuracy: accuracy ?? prev.accuracy,
+          status: 'locked',
+          servicesDisabled: false,
+          mocked,
+        };
+      });
       void maybeReverseGeocode(latitude, longitude, forceGeocode);
     },
     [maybeReverseGeocode]

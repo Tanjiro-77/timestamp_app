@@ -37,7 +37,7 @@ export function useCompass(enabled: boolean): number | null {
       const smoothed = smoothAngle(smoothedRef.current, rawDeg);
       smoothedRef.current = smoothed;
       const rounded = Math.round(smoothed);
-      if (lastEmittedDegRef.current !== null && Math.abs(rounded - lastEmittedDegRef.current) < 2) {
+      if (lastEmittedDegRef.current !== null && Math.abs(rounded - lastEmittedDegRef.current) < 4) {
         return;
       }
       lastEmittedDegRef.current = rounded;
@@ -48,7 +48,7 @@ export function useCompass(enabled: boolean): number | null {
       try {
         const available = await Magnetometer.isAvailableAsync();
         if (!available || !mounted) return;
-        Magnetometer.setUpdateInterval(220);
+        Magnetometer.setUpdateInterval(360);
         magSub = Magnetometer.addListener(({ x, y }) => {
           const angleDeg = (Math.atan2(y, x) * 180) / Math.PI;
           const compassDeg = ((angleDeg >= 0 ? angleDeg : angleDeg + 360) - 90 + 360) % 360;
@@ -66,7 +66,7 @@ export function useCompass(enabled: boolean): number | null {
           let lastEmit = 0;
           headingSub = await Location.watchHeadingAsync((obj) => {
             const now = Date.now();
-            if (now - lastEmit < 250) return;
+            if (now - lastEmit < 380) return;
             lastEmit = now;
             const deg = obj.trueHeading >= 0 ? obj.trueHeading : obj.magHeading;
             pushSample(deg);

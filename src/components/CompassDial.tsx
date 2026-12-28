@@ -10,6 +10,8 @@ interface CompassDialProps {
   visible: boolean;
   scaleMultiplier?: number;
   forExport?: boolean;
+  textColor?: string;
+  accentColor?: string;
 }
 
 const DIAL_SIZE: Record<LogoSize, number> = {
@@ -42,9 +44,14 @@ export const CompassDial: React.FC<CompassDialProps> = React.memo(({
   visible,
   scaleMultiplier = 1,
   forExport = false,
+  textColor,
+  accentColor,
 }) => {
   if (!visible) return null;
   if (headingDeg === null && forExport) return null;
+
+  const ink = textColor || COLORS.textPrimary;
+  const bar = accentColor || COLORS.accent;
 
   const d = (DIAL_SIZE[size] ?? DIAL_SIZE.sm) * scaleMultiplier;
   const deg = headingDeg !== null ? ((Math.round(headingDeg) % 360) + 360) % 360 : 0;
@@ -73,6 +80,7 @@ export const CompassDial: React.FC<CompassDialProps> = React.memo(({
             width: 2 * scaleMultiplier,
             height: 6 * scaleMultiplier,
             borderRadius: 1 * scaleMultiplier,
+            backgroundColor: bar,
           },
         ]}
       />
@@ -88,16 +96,16 @@ export const CompassDial: React.FC<CompassDialProps> = React.memo(({
           },
         ]}
       >
-        <Text style={[styles.cardinalN, { top: 2 * scaleMultiplier, fontSize: labelSize }]}>
+        <Text style={[styles.cardinalN, { top: 2 * scaleMultiplier, fontSize: labelSize, color: ink }]}>
           N
         </Text>
-        <Text style={[styles.cardinal, { bottom: 2 * scaleMultiplier, fontSize: labelSize }]}>
+        <Text style={[styles.cardinal, { bottom: 2 * scaleMultiplier, fontSize: labelSize, color: ink, opacity: 0.72 }]}>
           S
         </Text>
-        <Text style={[styles.cardinal, { right: 4 * scaleMultiplier, fontSize: labelSize }]}>
+        <Text style={[styles.cardinal, { right: 4 * scaleMultiplier, fontSize: labelSize, color: ink, opacity: 0.72 }]}>
           E
         </Text>
-        <Text style={[styles.cardinal, { left: 4 * scaleMultiplier, fontSize: labelSize }]}>
+        <Text style={[styles.cardinal, { left: 4 * scaleMultiplier, fontSize: labelSize, color: ink, opacity: 0.72 }]}>
           W
         </Text>
       </View>
@@ -107,6 +115,7 @@ export const CompassDial: React.FC<CompassDialProps> = React.memo(({
           style={[
             styles.degText,
             {
+              color: ink,
               fontSize: (size === 'sm' ? 10 : size === 'md' ? 12 : 14) * scaleMultiplier,
               lineHeight: (size === 'sm' ? 12 : size === 'md' ? 14 : 16) * scaleMultiplier,
             },
@@ -118,6 +127,7 @@ export const CompassDial: React.FC<CompassDialProps> = React.memo(({
           style={[
             styles.dirText,
             {
+              color: ink,
               fontSize: (size === 'sm' ? 7.5 : 8.5) * scaleMultiplier,
               marginTop: 1 * scaleMultiplier,
             },

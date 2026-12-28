@@ -117,6 +117,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       visible={visible}
       animationType="slide"
       transparent={false}
+      statusBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.container}>
@@ -125,9 +126,9 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           style={[
             styles.header,
             {
-              paddingTop: Platform.OS === 'android' ? 14 : insets.top + 8,
-              paddingLeft: Math.max(16, insets.left),
-              paddingRight: Math.max(16, insets.right),
+              paddingTop: Math.max(insets.top, 10) + 8,
+              paddingLeft: Math.max(16, insets.left + 8),
+              paddingRight: Math.max(16, insets.right + 8),
             },
           ]}
         >
@@ -195,9 +196,20 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             keyExtractor={(item) => item.id}
             numColumns={numColumns}
             key={numColumns}
+            initialNumToRender={15}
+            maxToRenderPerBatch={12}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
+            getItemLayout={(_, index) => ({
+              length: cellSize + gap,
+              offset: (cellSize + gap) * Math.floor(index / numColumns),
+              index,
+            })}
             contentContainerStyle={{
               padding: gap,
-              paddingBottom: insets.bottom + 16,
+              paddingLeft: Math.max(gap, insets.left),
+              paddingRight: Math.max(gap, insets.right),
+              paddingBottom: Math.max(insets.bottom, 12) + 16,
             }}
             columnWrapperStyle={{ gap, marginBottom: gap }}
             renderItem={({ item }) => (

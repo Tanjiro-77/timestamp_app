@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { showAlert } from '../components/AppAlert';
+import { openLogoCropper } from '../components/LogoCropModal';
 
 /**
  * Picks a PNG/JPG logo from the device gallery with permission handling,
@@ -21,15 +22,25 @@ export async function pickCustomLogo(previousUri?: string | null): Promise<strin
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsEditing: true,
-      quality: 0.9,
+      // Use GridProof's built-in high-contrast cropper so crop handles stay visible on white images
+      allowsEditing: false,
+      quality: 1,
     });
 
     if (result.canceled || result.assets.length === 0) {
       return null;
     }
 
-    const pickedUri = result.assets[0].uri;
+    const asset = result.assets[0];
+    const croppedUri =
+      Platform.OS === 'web'
+        ? asset.uri
+        : await openLogoCropper(asset.uri, asset.width || 1000, asset.height || 1000);
+    if (!croppedUri) {
+      return null;
+    }
+
+    const pickedUri = croppedUri;
     if (Platform.OS === 'web') {
       return pickedUri;
     }

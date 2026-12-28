@@ -25,7 +25,7 @@ interface AboutModalProps {
   onClose: () => void;
 }
 
-const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+const APP_VERSION = Constants.expoConfig?.version ?? '1.0.1';
 const SUPPORT_EMAIL = 'arnavkhari.77@gmail.com';
 const GITHUB_URL = 'https://github.com/Tanjiro-77';
 const DEV_PHOTO = require('../../assets/developer-photo.jpg');
@@ -191,6 +191,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ visible, onClose }) => {
       visible={visible}
       animationType="slide"
       transparent={false}
+      statusBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.root}>
@@ -198,7 +199,11 @@ export const AboutModal: React.FC<AboutModalProps> = ({ visible, onClose }) => {
         <View
           style={[
             styles.header,
-            { paddingTop: Platform.OS === 'android' ? 14 : insets.top + 8 },
+            {
+              paddingTop: Math.max(insets.top, 10) + 8,
+              paddingLeft: Math.max(14, insets.left + 8),
+              paddingRight: Math.max(14, insets.right + 8),
+            },
           ]}
         >
           <Pressable onPress={onClose} style={styles.headerBtn} hitSlop={8}>
@@ -221,7 +226,11 @@ export const AboutModal: React.FC<AboutModalProps> = ({ visible, onClose }) => {
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: insets.bottom + 36 },
+            {
+              paddingLeft: Math.max(14, insets.left + 8),
+              paddingRight: Math.max(14, insets.right + 8),
+              paddingBottom: Math.max(insets.bottom, 12) + 36,
+            },
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"

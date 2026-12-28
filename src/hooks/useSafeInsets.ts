@@ -1,4 +1,5 @@
-import { Dimensions, Platform, StatusBar, useWindowDimensions } from 'react-native';
+import { Platform, StatusBar, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export interface SafeInsets {
   top: number;
@@ -8,39 +9,38 @@ export interface SafeInsets {
 }
 
 /**
- * Single source of truth for safe-area insets.
- * Do NOT stack extra +12/+20 padding on top of `insets.bottom` in screens.
+ * Single source of truth for real device safe-area insets (notch, Dynamic Island,
+ * punch-hole cutouts, gesture bar, 3-button nav, landscape sides).
+ * Backed by react-native-safe-area-context's SafeAreaProvider at app root so
+ * every screen and Modal receives accurate insets even on large edge-to-edge phones.
  */
 export function useSafeInsets(): SafeInsets {
+  const real = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
 
   if (Platform.OS === 'android') {
-    const statusH = Math.round(StatusBar.currentHeight ?? 28);
-    const screenH = Dimensions.get('screen').height;
-    const winH = Dimensions.get('window').height;
-    const screenW = Dimensions.get('screen').width;
-    const winW = Dimensions.get('window').width;
-
-    // Detect real navigation bar height; fall back cleanly to 52dp (typical 3-button nav)
-    // when edge-to-edge reports 0.
-    const diffH = Math.max(0, Math.round(screenH - winH - statusH));
-    const bottom = isLandscape ? Math.min(Math.max(diffH, 12), 28) : diffH >= 24 ? Math.min(diffH, 58) : 52;
-    const top = isLandscape ? Math.min(Math.max(statusH, 8), 24) : Math.max(statusH, 28);
-    const side = isLandscape ? Math.min(Math.max(0, Math.round(screenW - winW)), 48) : 0;
-
-    return { top, bottom, left: side, right: side };
+    const statusH = Math.round(StatusBar.currentHeight ?? 0);
+    const top = Math.max(real.top, isLandscape ? 8 : Math.max(statusH, 24));
+    const bottom = Math.max(real.bottom, isLandscape ? 12 : 16);
+    const left = Math.max(real.left, 0);
+    const right = Math.max(real.right, 0);
+    return { top, bottom, left, right };
   }
 
   if (Platform.OS === 'ios') {
-    const isTall = Math.max(width, height) >= 812;
     return {
-      top: isLandscape ? 12 : isTall ? 50 : 22,
-      bottom: isLandscape ? 16 : isTall ? 34 : 12,
-      left: isLandscape && isTall ? 44 : 0,
-      right: isLandscape && isTall ? 44 : 0,
+      top: Math.max(real.top, isLandscape ? 10 : 20),
+      bottom: Math.max(real.bottom, isLandscape ? 12 : 10),
+      left: real.left,
+      right: real.right,
     };
   }
 
-  return { top: 8, bottom: 12, left: 0, right: 0 };
+  return {
+    top: Math.max(real.top, 8),
+    bottom: Math.max(real.bottom, 12),
+    left: real.left,
+    right: real.right,
+  };
 }

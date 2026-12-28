@@ -31,9 +31,10 @@ import {
   formatAltitude,
   formatCoordinates,
   formatHeading,
+  formatSimpleDateTime,
   formatSpeed,
-  formatTimestamp,
 } from '../utils/formats';
+import { getLuminance, hexToRgbCsv, isLightColor } from '../utils/color';
 import { POWERGRID_BANNER, POWERGRID_EMBLEM } from '../utils/logos';
 import { CompassDial } from './CompassDial';
 import { MiniMapOverlay } from './MiniMapOverlay';
@@ -84,7 +85,7 @@ function resolveCornerRadius(preset: CornerPreset): number {
   return 6;
 }
 
-export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
+export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = React.memo(({
   config,
   telemetry,
   forExport = false,
@@ -94,27 +95,65 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
   onQuickEdit,
 }) => {
   const showQuickEdit = !forExport && Boolean(onQuickEdit);
-  const scale = (FONT_SCALE_MAP[config.fontScale] ?? 1) * scaleMultiplier;
+  const scale = (config.fontScaleCustom ?? FONT_SCALE_MAP[config.fontScale] ?? 1) * scaleMultiplier;
   const logoSize = (LOGO_SIZE_MAP[config.logoSize] ?? 36) * scaleMultiplier;
   const primaryFont = resolveFontFamily(config.fontFamily);
   const weight: '400' | '700' = config.fontWeight === 'bold' ? '700' : '400';
-  const letterSp = resolveLetterSpacing(config.letterSpacing) * scale;
-  const cornerRadius = resolveCornerRadius(config.cornerPreset) * scaleMultiplier;
+  const letterSp =
+    (config.letterSpacingPx !== null && config.letterSpacingPx !== undefined
+      ? config.letterSpacingPx
+      : resolveLetterSpacing(config.letterSpacing)) * scale;
+  const cornerRadius =
+    (config.cornerRadiusPx !== null && config.cornerRadiusPx !== undefined
+      ? config.cornerRadiusPx
+      : resolveCornerRadius(config.cornerPreset)) * scaleMultiplier;
+  const rowGap =
+    (config.lineGapPx !== null && config.lineGapPx !== undefined
+      ? config.lineGapPx
+      : 2) * scaleMultiplier;
+  const accentBarW =
+    (config.accentBarWidthPx !== null && config.accentBarWidthPx !== undefined
+      ? config.accentBarWidthPx
+      : 2.5) * scaleMultiplier;
 
-  const ink = config.textColor;
-  const isLightInk =
-    ink.toUpperCase() !== '#111113' && ink.toUpperCase() !== '#000000';
-  const mutedInk = isLightInk ? 'rgba(245,245,247,0.74)' : 'rgba(20,20,24,0.74)';
+  const ink = config.textColor || '#F5F5F7';
+  const inkLum = getLuminance(ink);
+  // Only genuinely dark ink (black / charcoal) gets a subtle light halo;
+  // ALL vibrant colors (red, blue, green, orange, cyan, purple, pink, yellow, white)
+  // get a crisp dark drop shadow so colors NEVER look chalky, milky, or washed out!
+  const needsLightShadow = inkLum < 0.08;
+  // Derive exact RGB for lines/borders while keeping ALL text at 100% vivid chosen color.
+  const inkRgbCsv = hexToRgbCsv(ink);
+  const mutedInk = ink;
+  const dividerColor =
+    config.dividerColorHex && config.dividerColorHex.trim().length > 0
+      ? config.dividerColorHex
+      : `rgba(${inkRgbCsv}, 0.32)`;
+  const dividerH = Math.max(
+    0.5,
+    (config.dividerWidthPx !== null && config.dividerWidthPx !== undefined
+      ? config.dividerWidthPx
+      : 0.75) * scaleMultiplier
+  );
+  const dtMult =
+    config.dateTimeScale !== null && config.dateTimeScale !== undefined
+      ? config.dateTimeScale
+      : 1;
+  const applyCase = (s: string) =>
+    config.textCase === 'upper' ? s.toUpperCase() : s;
 
-  const timeString = config.showDateTime
-    ? formatTimestamp(
-        telemetry.now,
-        config.formatId,
-        config.showMilliseconds,
-        config.datePrefix,
-        config.dateSuffix
-      )
-    : null;
+  const rawSimpleTime = config.showDateTime
+    ? formatSimpleDateTime(telemetry.now, {
+        showDate: config.showDate ?? true,
+        showTime: config.showTime ?? true,
+        showSeconds: config.showSeconds ?? false,
+        dateStyle: config.dateStyle ?? 'dmy_mon',
+        clock12h: config.clock12h ?? true,
+        prefix: config.datePrefix,
+        suffix: config.dateSuffix,
+      })
+    : '';
+  const timeString = rawSimpleTime.length > 0 ? rawSimpleTime : null;
 
   const coordString = config.showCoordinates
     ? config.customCoordinates.trim().length > 0
@@ -246,52 +285,122 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
   const containerAlignStyle = getAnchorStyle(
     config.position,
     config.marginPreset,
-    scaleMultiplier
+    scaleMultiplier,
+    config.marginPx
   );
 
-  const bgRgb = BG_COLORS[config.bgColor]?.rgb ?? BG_COLORS.black.rgb;
+  const effectiveBgHex =
+    config.bgColorHex && config.bgColorHex.trim().length > 0
+      ? config.bgColorHex
+      : null;
+  const bgRgb = effectiveBgHex
+    ? hexToRgbCsv(effectiveBgHex)
+    : BG_COLORS[config.bgColor]?.rgb ?? BG_COLORS.black.rgb;
+  const isLightBg = effectiveBgHex
+    ? isLightColor(effectiveBgHex)
+    : config.bgColor === 'white';
   const accent = config.accentColor || COLORS.accent;
+  // Optional header/label color override; null = follows All Text Color cleanly
+  const tagInk =
+    config.tagColorHex && config.tagColorHex.trim().length > 0
+      ? config.tagColorHex
+      : ink;
   const usePlate = config.plateStyle !== 'none' && config.bgOpacity > 0;
   const plateBg = usePlate ? `rgba(${bgRgb}, ${config.bgOpacity})` : 'transparent';
 
-  const plateBorder =
-    config.borderStyle === 'none'
-      ? {}
-      : config.borderStyle === 'accent'
-        ? {
-            borderWidth: Math.max(1, 1.2 * scaleMultiplier),
-            borderColor: accent,
-          }
-        : config.borderStyle === 'solid'
-          ? {
-              borderWidth: Math.max(1, 1.2 * scaleMultiplier),
-              borderColor:
-                config.bgColor === 'white'
-                  ? 'rgba(0,0,0,0.45)'
-                  : 'rgba(255,255,255,0.62)',
-            }
-          : usePlate
-            ? {
-                borderWidth: Math.max(0.75, 0.9 * scaleMultiplier),
-                borderColor:
-                  config.bgColor === 'white'
-                    ? 'rgba(0,0,0,0.16)'
-                    : 'rgba(255,255,255,0.18)',
-              }
-            : {};
+  const customBorderColor =
+    config.borderColorHex && config.borderColorHex.trim().length > 0
+      ? config.borderColorHex
+      : null;
+  const customBorderW =
+    config.borderWidthPx !== null && config.borderWidthPx !== undefined
+      ? config.borderWidthPx
+      : null;
 
-  const shadowStyle = config.textShadow
+  const plateBorder =
+    config.borderStyle === 'none' && (customBorderW === null || customBorderW <= 0)
+      ? {}
+      : customBorderW !== null && customBorderW <= 0
+        ? {}
+        : customBorderColor !== null || customBorderW !== null
+          ? {
+              borderWidth: Math.max(0.5, (customBorderW ?? 1.2) * scaleMultiplier),
+              borderColor:
+                customBorderColor ??
+                (config.borderStyle === 'accent'
+                  ? accent
+                  : config.borderStyle === 'solid'
+                    ? isLightBg
+                      ? 'rgba(0,0,0,0.45)'
+                      : 'rgba(255,255,255,0.62)'
+                    : isLightBg
+                      ? 'rgba(0,0,0,0.22)'
+                      : 'rgba(255,255,255,0.26)'),
+            }
+          : config.borderStyle === 'accent'
+            ? {
+                borderWidth: Math.max(1, 1.2 * scaleMultiplier),
+                borderColor: accent,
+              }
+            : config.borderStyle === 'solid'
+              ? {
+                  borderWidth: Math.max(1, 1.2 * scaleMultiplier),
+                  borderColor: isLightBg
+                    ? 'rgba(0,0,0,0.45)'
+                    : 'rgba(255,255,255,0.62)',
+                }
+              : usePlate
+                ? {
+                    borderWidth: Math.max(0.75, 0.9 * scaleMultiplier),
+                    borderColor: isLightBg
+                      ? 'rgba(0,0,0,0.16)'
+                      : 'rgba(255,255,255,0.18)',
+                  }
+                : {};
+
+  const shadowAlpha = Math.max(0, Math.min(1, config.textShadowStrength ?? 0.88));
+  const shadowStyle = config.textShadow && shadowAlpha > 0
     ? {
-        textShadowColor: isLightInk
-          ? 'rgba(0, 0, 0, 0.88)'
-          : 'rgba(255, 255, 255, 0.6)',
+        textShadowColor: needsLightShadow
+          ? `rgba(255, 255, 255, ${(shadowAlpha * 0.55).toFixed(2)})`
+          : `rgba(0, 0, 0, ${(shadowAlpha * (usePlate && !isLightBg ? 0.48 : 0.85)).toFixed(2)})`,
         textShadowOffset: { width: 0, height: 1 * scaleMultiplier },
-        textShadowRadius: 3.5 * scaleMultiplier,
+        textShadowRadius: (usePlate ? 2.2 : 3.2) * scaleMultiplier,
       }
     : {};
 
-  const padH = usePlate ? 11 * scaleMultiplier : 0;
-  const padV = usePlate ? 9 * scaleMultiplier : 0;
+  const hasCustomPad =
+    config.boxPaddingPx !== null && config.boxPaddingPx !== undefined;
+  const padHBase = hasCustomPad
+    ? config.boxPaddingPx!
+    : config.boxPadding === 'compact'
+      ? 7
+      : config.boxPadding === 'spacious'
+        ? 16
+        : 11;
+  const padVBase = hasCustomPad
+    ? Math.max(0, Math.round(config.boxPaddingPx! * 0.78))
+    : config.boxPadding === 'compact'
+      ? 5
+      : config.boxPadding === 'spacious'
+        ? 13
+        : 9;
+  const padH = usePlate ? padHBase * scaleMultiplier : 0;
+  const padV = usePlate ? padVBase * scaleMultiplier : 0;
+  const hasCustomWidth =
+    config.boxWidthPct !== null && config.boxWidthPct !== undefined;
+  const maxBoxWidth: number | `${number}%` = hasCustomWidth
+    ? `${Math.max(40, Math.min(100, Math.round(config.boxWidthPct!)))}%`
+    : config.boxWidth === 'narrow'
+      ? 215 * scaleMultiplier
+      : config.boxWidth === 'wide'
+        ? 338 * scaleMultiplier
+        : config.boxWidth === 'full'
+          ? '100%'
+          : 278 * scaleMultiplier;
+  const showPills = config.showBadgePills ?? true;
+  const showNet = (config.showNetBadge ?? true) && telemetry.networkSynced && config.template !== 'classic';
+  const showDividerLine = config.showDivider ?? true;
 
   const renderIndependentOverlays = () => {
     const cornerInset = 12 * scaleMultiplier;
@@ -305,14 +414,24 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
             : { top: cornerInset, right: cornerInset };
 
     const isBanner = config.cornerLogoSource === 'banner';
-    const baseLogoH =
-      config.cornerLogoSize === 'sm'
-        ? 30
+    const isCustom = config.cornerLogoSource === 'custom' && Boolean(config.logoUri);
+    const baseLogoH = isBanner
+      ? config.cornerLogoSize === 'sm'
+        ? 24
         : config.cornerLogoSize === 'lg'
-          ? 52
-          : 40;
+          ? 42
+          : 32
+      : config.cornerLogoSize === 'sm'
+        ? 36
+        : config.cornerLogoSize === 'lg'
+          ? 60
+          : 46;
     const logoH = baseLogoH * scaleMultiplier;
-    const logoW = (isBanner ? baseLogoH * 2.55 : baseLogoH * 1.32) * scaleMultiplier;
+    const logoW = isBanner
+      ? baseLogoH * (238 / 73) * scaleMultiplier
+      : isCustom
+        ? baseLogoH * 1.15 * scaleMultiplier
+        : baseLogoH * (99 / 124) * scaleMultiplier;
 
     const cornerSource =
       config.cornerLogoSource === 'banner'
@@ -334,6 +453,8 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
           mapStyle={config.mapStyle}
           scaleMultiplier={scaleMultiplier}
           forExport={forExport}
+          textColor={ink}
+          accentColor={accent}
           onTilesReady={onMapReady}
         />
         <CompassDial
@@ -343,6 +464,8 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
           position={config.compassPosition}
           scaleMultiplier={scaleMultiplier}
           forExport={forExport}
+          textColor={ink}
+          accentColor={accent}
         />
         {config.showCornerLogo && (
           <View
@@ -350,12 +473,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
             style={[
               styles.cornerLogoPlate,
               cornerPosStyle,
-              {
-                opacity: config.cornerLogoOpacity,
-                paddingHorizontal: 5 * scaleMultiplier,
-                paddingVertical: 3 * scaleMultiplier,
-                borderRadius: 6 * scaleMultiplier,
-              },
+              { opacity: config.cornerLogoOpacity },
             ]}
           >
             <Image
@@ -398,13 +516,22 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
             style={[
               styles.technicalBar,
               {
-                backgroundColor: usePlate ? plateBg : `rgba(${bgRgb}, 0.45)`,
-                borderTopWidth: isTop ? 0 : Math.max(0.75, 0.75 * scaleMultiplier),
-                borderBottomWidth: isTop ? Math.max(0.75, 0.75 * scaleMultiplier) : 0,
-                borderColor: 'rgba(255,255,255,0.18)',
-                paddingHorizontal: 14 * scaleMultiplier,
-                paddingVertical: 10 * scaleMultiplier,
+                backgroundColor: usePlate ? plateBg : 'transparent',
+                borderTopWidth:
+                  usePlate && !isTop ? Math.max(0.75, 0.75 * scaleMultiplier) : 0,
+                borderBottomWidth:
+                  usePlate && isTop ? Math.max(0.75, 0.75 * scaleMultiplier) : 0,
+                borderColor: isLightBg
+                  ? 'rgba(0,0,0,0.16)'
+                  : 'rgba(255,255,255,0.18)',
+                paddingHorizontal: (usePlate ? padHBase + 3 : 10) * scaleMultiplier,
+                paddingVertical: (usePlate ? padVBase + 1 : 6) * scaleMultiplier,
               },
+              config.borderStyle === 'accent'
+                ? { borderColor: accent, borderTopWidth: !isTop ? 1.5 * scaleMultiplier : 0, borderBottomWidth: isTop ? 1.5 * scaleMultiplier : 0 }
+                : config.borderStyle === 'solid'
+                  ? { borderColor: isLightBg ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.6)', borderTopWidth: !isTop ? 1.2 * scaleMultiplier : 0, borderBottomWidth: isTop ? 1.2 * scaleMultiplier : 0 }
+                  : null,
             ]}
           >
             {showQuickEdit && (
@@ -424,7 +551,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                   left: 0,
                   top: 0,
                   bottom: 0,
-                  width: 3 * scaleMultiplier,
+                  width: Math.max(1, accentBarW),
                   backgroundColor: accent,
                 }}
               />
@@ -452,7 +579,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                           styles.microLabel,
                           shadowStyle,
                           {
-                            color: COLORS.accent,
+                            color: tagInk,
                             fontSize: 8.5 * scale,
                             letterSpacing: 1.2 * scale,
                             marginBottom: 2 * scaleMultiplier,
@@ -462,7 +589,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                         {hasNote ? config.noteLabel.trim().toUpperCase() : ''}
                         {hasNote && hasSeq ? '  ·  ' : ''}
                         {hasSeq ? seqLabel : ''}
-                        {telemetry.networkSynced ? '  ·  NET' : ''}
+                        {(config.showNetBadge ?? true) && telemetry.networkSynced ? '  ·  NET' : ''}
                       </Text>
                     )}
                     {hasProject && (
@@ -478,7 +605,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                           },
                         ]}
                       >
-                        {config.projectName.trim()}
+                        {applyCase(config.projectName.trim())}
                       </Text>
                     )}
                     {(hasAsset || hasInspector) && (
@@ -488,7 +615,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                           styles.monoMeta,
                           shadowStyle,
                           {
-                            color: accent,
+                            color: tagInk,
                             fontSize: 9.2 * scale,
                             fontWeight: '700',
                             marginBottom: 1.5 * scaleMultiplier,
@@ -541,7 +668,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                           },
                         ]}
                       >
-                        {config.customText.trim()}
+                        {applyCase(config.customText.trim())}
                       </Text>
                     )}
                   </View>
@@ -611,7 +738,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                       styles.monoMeta,
                       shadowStyle,
                       {
-                        color: COLORS.accent,
+                        color: tagInk,
                         fontSize: 9 * scale,
                         textAlign: 'right',
                       },
@@ -631,10 +758,17 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
   // TEMPLATES: 'card' | 'minimal' | 'classic'
   const isCard = config.template === 'card';
   const isClassic = config.template === 'classic';
+  const barSide = config.accentBarSide ?? 'auto';
   const showLeftAccent =
-    config.showAccentBar && effectiveAlign !== 'right' && (isCard || usePlate);
+    config.showAccentBar &&
+    (barSide === 'left' || (barSide === 'auto' && effectiveAlign !== 'right')) &&
+    (isCard || usePlate);
   const showRightAccent =
-    config.showAccentBar && effectiveAlign === 'right' && (isCard || usePlate);
+    config.showAccentBar &&
+    (barSide === 'right' || (barSide === 'auto' && effectiveAlign === 'right')) &&
+    (isCard || usePlate);
+  const showTopAccent = config.showAccentBar && barSide === 'top';
+  const showBottomAccent = config.showAccentBar && barSide === 'bottom';
 
   return (
     <View pointerEvents={showQuickEdit ? 'box-none' : 'none'} style={StyleSheet.absoluteFill}>
@@ -653,11 +787,21 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
               paddingVertical: padV,
               borderRadius: cornerRadius,
               alignItems,
-              maxWidth: 278 * scaleMultiplier,
-              borderLeftWidth: showLeftAccent ? 2.5 * scaleMultiplier : undefined,
+              gap: rowGap > 0 ? rowGap : undefined,
+              width: hasCustomWidth
+                ? maxBoxWidth
+                : config.boxWidth === 'full'
+                  ? '100%'
+                  : undefined,
+              maxWidth: maxBoxWidth,
+              borderLeftWidth: showLeftAccent ? Math.max(1, accentBarW) : undefined,
               borderLeftColor: showLeftAccent ? accent : undefined,
-              borderRightWidth: showRightAccent ? 2.5 * scaleMultiplier : undefined,
+              borderRightWidth: showRightAccent ? Math.max(1, accentBarW) : undefined,
               borderRightColor: showRightAccent ? accent : undefined,
+              borderTopWidth: showTopAccent ? Math.max(1, accentBarW) : undefined,
+              borderTopColor: showTopAccent ? accent : undefined,
+              borderBottomWidth: showBottomAccent ? Math.max(1, accentBarW) : undefined,
+              borderBottomColor: showBottomAccent ? accent : undefined,
             },
             plateBorder,
           ]}
@@ -722,7 +866,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                                 styles.microLabel,
                                 shadowStyle,
                                 {
-                                  color: isCard ? accent : ink,
+                                  color: tagInk,
                                   fontSize: 9.6 * scale,
                                   letterSpacing: 1.3 * scale,
                                 },
@@ -733,19 +877,21 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                           )}
                           {hasSeq && (
                             <View
-                              style={{
-                                marginLeft: hasNote && !isClassic ? 6 * scaleMultiplier : 0,
-                                paddingHorizontal: 5 * scaleMultiplier,
-                                paddingVertical: 1 * scaleMultiplier,
-                                borderRadius: 3 * scaleMultiplier,
-                                backgroundColor: isLightInk
-                                  ? 'rgba(255,255,255,0.16)'
-                                  : 'rgba(0,0,0,0.12)',
-                                borderWidth: Math.max(0.5, 0.7 * scaleMultiplier),
-                                borderColor: isLightInk
-                                  ? 'rgba(255,255,255,0.28)'
-                                  : 'rgba(0,0,0,0.22)',
-                              }}
+                              style={
+                                showPills
+                                  ? {
+                                      marginLeft: hasNote && !isClassic ? 6 * scaleMultiplier : 0,
+                                      paddingHorizontal: 5 * scaleMultiplier,
+                                      paddingVertical: 1 * scaleMultiplier,
+                                      borderRadius: 3 * scaleMultiplier,
+                                      backgroundColor: `rgba(${inkRgbCsv}, 0.14)`,
+                                      borderWidth: Math.max(0.5, 0.7 * scaleMultiplier),
+                                      borderColor: `rgba(${inkRgbCsv}, 0.36)`,
+                                    }
+                                  : {
+                                      marginLeft: hasNote && !isClassic ? 6 * scaleMultiplier : 0,
+                                    }
+                              }
                             >
                               <Text
                                 style={[
@@ -764,24 +910,31 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                           )}
                           {hasDefect && defectMeta && (
                             <View
-                              style={{
-                                marginLeft: 6 * scaleMultiplier,
-                                paddingHorizontal: 5 * scaleMultiplier,
-                                paddingVertical: 1 * scaleMultiplier,
-                                borderRadius: 3 * scaleMultiplier,
-                                backgroundColor: defectMeta.bg,
-                                borderWidth: Math.max(0.5, 0.75 * scaleMultiplier),
-                                borderColor: defectMeta.border,
-                              }}
+                              style={
+                                showPills
+                                  ? {
+                                      marginLeft: 6 * scaleMultiplier,
+                                      paddingHorizontal: 5 * scaleMultiplier,
+                                      paddingVertical: 1 * scaleMultiplier,
+                                      borderRadius: 3 * scaleMultiplier,
+                                      backgroundColor: defectMeta.bg,
+                                      borderWidth: Math.max(0.5, 0.75 * scaleMultiplier),
+                                      borderColor: defectMeta.border,
+                                    }
+                                  : { marginLeft: 6 * scaleMultiplier }
+                              }
                             >
                               <Text
-                                style={{
-                                  fontFamily: FONTS.mono,
-                                  fontSize: 7.4 * scale,
-                                  fontWeight: '700',
-                                  color: defectMeta.text,
-                                  letterSpacing: 0.6 * scale,
-                                }}
+                                style={[
+                                  shadowStyle,
+                                  {
+                                    fontFamily: FONTS.mono,
+                                    fontSize: 7.4 * scale,
+                                    fontWeight: '700',
+                                    color: ink,
+                                    letterSpacing: 0.6 * scale,
+                                  },
+                                ]}
                               >
                                 {defectMeta.label}
                               </Text>
@@ -789,45 +942,61 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                           )}
                           {tamperWarning && (
                             <View
-                              style={{
-                                marginLeft: 6 * scaleMultiplier,
-                                paddingHorizontal: 5 * scaleMultiplier,
-                                paddingVertical: 1 * scaleMultiplier,
-                                borderRadius: 3 * scaleMultiplier,
-                                backgroundColor: 'rgba(239,68,68,0.28)',
-                                borderWidth: Math.max(0.5, 0.75 * scaleMultiplier),
-                                borderColor: '#EF4444',
-                              }}
+                              style={
+                                showPills
+                                  ? {
+                                      marginLeft: 6 * scaleMultiplier,
+                                      paddingHorizontal: 5 * scaleMultiplier,
+                                      paddingVertical: 1 * scaleMultiplier,
+                                      borderRadius: 3 * scaleMultiplier,
+                                      backgroundColor: 'rgba(239,68,68,0.28)',
+                                      borderWidth: Math.max(0.5, 0.75 * scaleMultiplier),
+                                      borderColor: '#EF4444',
+                                    }
+                                  : { marginLeft: 6 * scaleMultiplier }
+                              }
                             >
                               <Text
-                                style={{
-                                  fontFamily: FONTS.mono,
-                                  fontSize: 7.2 * scale,
-                                  fontWeight: '700',
-                                  color: '#FCA5A5',
-                                  letterSpacing: 0.5 * scale,
-                                }}
+                                style={[
+                                  shadowStyle,
+                                  {
+                                    fontFamily: FONTS.mono,
+                                    fontSize: 7.2 * scale,
+                                    fontWeight: '700',
+                                    color: ink,
+                                    letterSpacing: 0.5 * scale,
+                                  },
+                                ]}
                               >
                                 {tamperWarning}
                               </Text>
                             </View>
                           )}
-                          {telemetry.networkSynced && !isClassic && (
+                          {showNet && (
                             <View
-                              style={[
-                                styles.netPill,
-                                {
-                                  marginLeft: 6 * scaleMultiplier,
-                                  paddingHorizontal: 4 * scaleMultiplier,
-                                  paddingVertical: 1 * scaleMultiplier,
-                                  borderRadius: 2 * scaleMultiplier,
-                                },
-                              ]}
+                              style={
+                                showPills
+                                  ? {
+                                      marginLeft: 6 * scaleMultiplier,
+                                      paddingHorizontal: 4 * scaleMultiplier,
+                                      paddingVertical: 1 * scaleMultiplier,
+                                      borderRadius: 2 * scaleMultiplier,
+                                      borderWidth: 0.75,
+                                      borderColor: `rgba(${inkRgbCsv}, 0.55)`,
+                                      backgroundColor: `rgba(${inkRgbCsv}, 0.14)`,
+                                    }
+                                  : { marginLeft: 6 * scaleMultiplier }
+                              }
                             >
                               <Text
                                 style={[
                                   styles.netPillText,
-                                  { fontSize: 7.2 * scale, letterSpacing: 0.8 * scale },
+                                  shadowStyle,
+                                  {
+                                    color: tagInk,
+                                    fontSize: 7.2 * scale,
+                                    letterSpacing: 0.8 * scale,
+                                  },
                                 ]}
                               >
                                 NET
@@ -869,7 +1038,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                         },
                       ]}
                     >
-                      {config.projectName.trim()}
+                      {applyCase(config.projectName.trim())}
                     </Text>
                   );
 
@@ -883,7 +1052,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                         styles.monoMeta,
                         shadowStyle,
                         {
-                          color: isCard ? accent : mutedInk,
+                          color: tagInk,
                           fontSize: 8.9 * scale,
                           textAlign: effectiveAlign,
                           marginBottom: 2 * scaleMultiplier,
@@ -940,18 +1109,19 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                           fontWeight: weight,
                           letterSpacing: letterSp,
                           color: ink,
-                          fontSize: (isClassic ? 16 : 14.2) * scale,
-                          lineHeight: (isClassic ? 20 : 18) * scale,
+                          fontSize: (isClassic ? 16 : 14.2) * scale * dtMult,
+                          lineHeight: (isClassic ? 20 : 18) * scale * dtMult,
                           textAlign: effectiveAlign,
                         },
                       ]}
                     >
-                      {timeString}
+                      {applyCase(timeString)}
                     </Text>
                   );
 
                 case 'divider':
                   if (
+                    !showDividerLine ||
                     !isCard ||
                     (!coordString && !addressString && metaChips.length === 0 && !hasCustom)
                   ) {
@@ -962,10 +1132,8 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                       key="divider"
                       style={{
                         alignSelf: 'stretch',
-                        height: Math.max(0.5, 0.75 * scaleMultiplier),
-                        backgroundColor: isLightInk
-                          ? 'rgba(255,255,255,0.16)'
-                          : 'rgba(0,0,0,0.14)',
+                        height: dividerH,
+                        backgroundColor: dividerColor,
                         marginVertical: 5 * scaleMultiplier,
                       }}
                     />
@@ -989,7 +1157,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                         },
                       ]}
                     >
-                      {addressString}
+                      {applyCase(addressString)}
                     </Text>
                   );
 
@@ -1013,7 +1181,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                         },
                       ]}
                     >
-                      {coordString}
+                      {applyCase(coordString)}
                     </Text>
                   );
 
@@ -1057,7 +1225,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                         },
                       ]}
                     >
-                      {config.customText.trim()}
+                      {applyCase(config.customText.trim())}
                     </Text>
                   );
 
@@ -1080,7 +1248,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                         },
                       ]}
                     >
-                      {config.extraFooterText.trim()}
+                      {applyCase(config.extraFooterText.trim())}
                     </Text>
                   );
 
@@ -1098,7 +1266,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                 styles.monoMeta,
                 shadowStyle,
                 {
-                  color: COLORS.accent,
+                  color: tagInk,
                   fontSize: 9 * scale,
                   textAlign: effectiveAlign,
                   marginTop: 2 * scaleMultiplier,
@@ -1112,14 +1280,18 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
       </View>
     </View>
   );
-};
+});
 
 function getAnchorStyle(
   position: WatermarkConfig['position'],
   marginPreset: MarginPreset,
-  scaleMultiplier: number
+  scaleMultiplier: number,
+  marginPx?: number | null
 ): ViewStyle {
-  const pad = resolveMargin(marginPreset) * scaleMultiplier;
+  const pad =
+    (marginPx !== null && marginPx !== undefined
+      ? marginPx
+      : resolveMargin(marginPreset)) * scaleMultiplier;
   const base: ViewStyle = {
     position: 'absolute',
     left: pad,
@@ -1234,20 +1406,18 @@ const styles = StyleSheet.create({
   },
   cornerLogoPlate: {
     position: 'absolute',
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    borderWidth: 0.75,
-    borderColor: 'rgba(0, 0, 0, 0.14)',
+    backgroundColor: 'transparent',
   },
   quickEditDots: {
     position: 'absolute',
     top: 4,
     right: 4,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(10, 12, 18, 0.78)',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(10, 12, 18, 0.84)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
+    borderColor: COLORS.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 12,

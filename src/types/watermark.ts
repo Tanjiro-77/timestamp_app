@@ -41,6 +41,14 @@ export type BgColorId = 'black' | 'slate' | 'navy' | 'amber' | 'white';
 
 export type BorderStyleId = 'none' | 'subtle' | 'accent' | 'solid';
 
+export type DateStyleId = 'dmy_mon' | 'dmy_slash' | 'dmy_dash' | 'ymd_dash' | 'mdy_slash' | 'day_dmy';
+
+export type BoxWidthPreset = 'narrow' | 'normal' | 'wide' | 'full';
+
+export type AccentBarSide = 'auto' | 'left' | 'right' | 'top' | 'bottom';
+
+export type TextCaseMode = 'normal' | 'upper';
+
 export type LogoSize = 'sm' | 'md' | 'lg';
 
 export type CornerLogoSource = 'emblem' | 'banner' | 'custom';
@@ -120,6 +128,11 @@ export interface WatermarkConfig {
   signatureFrame: SignatureFrameId;
   // Time
   showDateTime: boolean;
+  showDate: boolean;
+  showTime: boolean;
+  showSeconds: boolean;
+  dateStyle: DateStyleId;
+  clock12h: boolean;
   showMilliseconds: boolean;
   useNetworkTime: boolean;
   datePrefix: string;
@@ -193,16 +206,40 @@ export interface WatermarkConfig {
   fontWeight: FontWeightId;
   letterSpacing: LetterSpacingId;
   fontScale: FontScale;
+  fontScaleCustom: number | null;
   textColor: string;
   textShadow: boolean;
-  opacity: number; // 0.5..1.0
+  textShadowStrength: number; // 0..1
+  opacity: number; // 0.15..1.0
   plateStyle: PlateStyle;
   bgColor: BgColorId;
-  bgOpacity: number; // 0..0.92
+  bgColorHex: string | null;
+  bgOpacity: number; // 0..1.0
   borderStyle: BorderStyleId;
+  borderWidthPx: number | null; // 0..4
+  borderColorHex: string | null; // custom border color
   accentColor: string;
+  accentBarWidthPx: number | null; // 1..8
+  accentBarSide: AccentBarSide;
+  tagColorHex: string | null; // optional override; null = follow All Text Color
+  dateTimeScale: number | null; // 0.7..1.8 relative to body text
+  textCase: TextCaseMode;
+  dividerWidthPx: number | null; // 0.5..4
+  dividerColorHex: string | null; // null = follow All Text Color
+  recentColors: string[];
   cornerPreset: CornerPreset;
+  cornerRadiusPx: number | null; // 0..24
+  boxPadding: MarginPreset;
+  boxPaddingPx: number | null; // 0..28
+  boxWidth: BoxWidthPreset;
+  boxWidthPct: number | null; // 40..100
+  marginPx: number | null; // 0..36
+  letterSpacingPx: number | null; // -1..4
+  lineGapPx: number | null; // 0..10
   showAccentBar: boolean;
+  showDivider: boolean;
+  showBadgePills: boolean;
+  showNetBadge: boolean;
   // Camera & capture preferences
   exportResolution: ExportResolutionId;
   autoSave: boolean;
@@ -277,9 +314,9 @@ export const BG_COLORS: Record<BgColorId, { label: string; rgb: string }> = {
 };
 
 export const EXPORT_RESOLUTION_PX: Record<ExportResolutionId, number> = {
-  high: 1600,
-  max: 2200,
-  ultra: 2800,
+  high: 2048,
+  max: 3000,
+  ultra: 3840,
 };
 
 export interface PhotoLookDef {
@@ -318,6 +355,11 @@ export const DEFAULT_CONFIG: WatermarkConfig = {
   photoLook: 'original',
   signatureFrame: 'none',
   showDateTime: true,
+  showDate: true,
+  showTime: true,
+  showSeconds: false,
+  dateStyle: 'dmy_mon',
+  clock12h: true,
   showMilliseconds: false,
   useNetworkTime: true,
   datePrefix: '',
@@ -385,16 +427,40 @@ export const DEFAULT_CONFIG: WatermarkConfig = {
   fontWeight: 'bold',
   letterSpacing: 'normal',
   fontScale: 'md',
+  fontScaleCustom: null,
   textColor: '#F5F5F7',
   textShadow: true,
-  opacity: 0.95,
+  textShadowStrength: 0.88,
+  opacity: 1,
   plateStyle: 'glass',
   bgColor: 'black',
+  bgColorHex: null,
   bgOpacity: 0.72,
   borderStyle: 'subtle',
+  borderWidthPx: null,
+  borderColorHex: null,
   accentColor: '#F5A524',
+  accentBarWidthPx: null,
+  accentBarSide: 'auto',
+  tagColorHex: null,
+  dateTimeScale: null,
+  textCase: 'normal',
+  dividerWidthPx: null,
+  dividerColorHex: null,
+  recentColors: [],
   cornerPreset: 'soft',
+  cornerRadiusPx: null,
+  boxPadding: 'normal',
+  boxPaddingPx: null,
+  boxWidth: 'normal',
+  boxWidthPct: null,
+  marginPx: null,
+  letterSpacingPx: null,
+  lineGapPx: null,
   showAccentBar: true,
+  showDivider: true,
+  showBadgePills: true,
+  showNetBadge: true,
   exportResolution: 'ultra',
   autoSave: true,
   shutterSound: false,
@@ -440,6 +506,7 @@ export const PRESETS: readonly PresetDefinition[] = [
       noteLabel: 'INSPECTION',
       plateStyle: 'glass',
       bgColor: 'black',
+      bgColorHex: null,
       bgOpacity: 0.56,
       showAccentBar: true,
       fontFamily: 'mono',
@@ -472,6 +539,7 @@ export const PRESETS: readonly PresetDefinition[] = [
       noteLabel: 'VERIFIED',
       plateStyle: 'plate',
       bgColor: 'black',
+      bgColorHex: null,
       bgOpacity: 0.72,
       showAccentBar: true,
       fontFamily: 'mono',

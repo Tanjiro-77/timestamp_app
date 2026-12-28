@@ -1,5 +1,59 @@
 import { format } from 'date-fns';
-import type { AltitudeUnit, CoordinateFormat, SpeedUnit } from '../types/watermark';
+import type {
+  AltitudeUnit,
+  CoordinateFormat,
+  DateStyleId,
+  SpeedUnit,
+} from '../types/watermark';
+
+export const SIMPLE_DATE_STYLES: readonly {
+  id: DateStyleId;
+  label: string;
+  pattern: string;
+}[] = [
+  { id: 'dmy_mon', label: '28 Dec 2026', pattern: 'dd MMM yyyy' },
+  { id: 'dmy_slash', label: '28/12/2026', pattern: 'dd/MM/yyyy' },
+  { id: 'dmy_dash', label: '28-12-2026', pattern: 'dd-MM-yyyy' },
+  { id: 'ymd_dash', label: '2026-12-28', pattern: 'yyyy-MM-dd' },
+  { id: 'mdy_slash', label: '12/28/2026', pattern: 'MM/dd/yyyy' },
+  { id: 'day_dmy', label: 'Mon, 28 Dec', pattern: 'EEE, dd MMM' },
+];
+
+export function formatSimpleDateTime(
+  date: Date,
+  options: {
+    showDate: boolean;
+    showTime: boolean;
+    showSeconds: boolean;
+    dateStyle: DateStyleId;
+    clock12h: boolean;
+    prefix?: string;
+    suffix?: string;
+  }
+): string {
+  const parts: string[] = [];
+  if (options.showDate) {
+    const def =
+      SIMPLE_DATE_STYLES.find((d) => d.id === options.dateStyle) ??
+      SIMPLE_DATE_STYLES[0];
+    parts.push(format(date, def.pattern));
+  }
+  if (options.showTime) {
+    const timePat = options.clock12h
+      ? options.showSeconds
+        ? 'hh:mm:ss a'
+        : 'hh:mm a'
+      : options.showSeconds
+        ? 'HH:mm:ss'
+        : 'HH:mm';
+    parts.push(format(date, timePat));
+  }
+  if (parts.length === 0) return '';
+  const base = parts.join('  ');
+  const p = (options.prefix ?? '').trim();
+  const s = (options.suffix ?? '').trim();
+  return `${p ? `${p} ` : ''}${base}${s ? ` ${s}` : ''}`;
+}
 
 export interface TimestampFormatOption {
   id: number;

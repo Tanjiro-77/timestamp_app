@@ -138,6 +138,9 @@ export const CameraScreen: React.FC = () => {
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [cameraReady, setCameraReady] = useState(false);
+  const [autofocusLock, setAutofocusLock] = useState<'on' | 'off'>('off');
+  const [bestPictureSize, setBestPictureSize] = useState<string | undefined>(undefined);
+  const afTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickFieldsOpen, setQuickFieldsOpen] = useState(false);
@@ -177,6 +180,8 @@ export const CameraScreen: React.FC = () => {
   const lastTapRef = useRef<number>(0);
   const sequenceRef = useRef<number>(DEFAULT_CONFIG.sequenceNumber);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveConfigTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingConfigRef = useRef<WatermarkConfig | null>(null);
   const shutterFlash = useRef(new Animated.Value(0)).current;
   const shutterPulse = useRef(new Animated.Value(1)).current;
   const toastAnim = useRef(new Animated.Value(0)).current;
@@ -189,9 +194,17 @@ export const CameraScreen: React.FC = () => {
     config.showAccuracy ||
     config.waitForGps;
 
-  const clock = useClock(config.showMilliseconds, config.useNetworkTime);
+  const clock = useClock(
+    Boolean(config.showMilliseconds),
+    config.useNetworkTime,
+    Boolean(config.showSeconds)
+  );
   const location = useLocationData(configLoaded && locationNeeded);
-  const headingDeg = useCompass(configLoaded && (config.showCompass || config.showCompassDial));
+  const modalActive =
+    settingsOpen || quickFieldsOpen || galleryOpen || Boolean(previewItem) || batterySaver;
+  const headingDeg = useCompass(
+    configLoaded && !modalActive && (config.showCompass || config.showCompassDial)
+  );
   const weather = useWeather(
     configLoaded && config.showWeather,
     location.latitude,
@@ -284,11 +297,18 @@ export const CameraScreen: React.FC = () => {
     });
   }, []);
 
-  // Persist config updates
+  // Persist config updates with debounced storage writes so slider drags stay 60/120fps smooth
   const updateConfig = useCallback((patch: Partial<WatermarkConfig>) => {
     setConfig((prev) => {
       const next = { ...prev, ...patch };
-      void saveConfig(next);
+      pendingConfigRef.current = next;
+      if (saveConfigTimerRef.current) clearTimeout(saveConfigTimerRef.current);
+      saveConfigTimerRef.current = setTimeout(() => {
+        if (pendingConfigRef.current) {
+          void saveConfig(pendingConfigRef.current);
+          pendingConfigRef.current = null;
+        }
+      }, 220);
       return next;
     });
   }, []);
@@ -337,6 +357,14 @@ export const CameraScreen: React.FC = () => {
         void Brightness.restoreSystemBrightnessAsync();
       }
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (afTimerRef.current) clearTimeout(afTimerRef.current);
+      if (saveConfigTimerRef.current) {
+        clearTimeout(saveConfigTimerRef.current);
+        if (pendingConfigRef.current) {
+          void saveConfig(pendingConfigRef.current);
+          pendingConfigRef.current = null;
+        }
+      }
       if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
       if (compositeLatchRef.current.timeoutId) {
         clearTimeout(compositeLatchRef.current.timeoutId);
@@ -379,6 +407,12 @@ export const CameraScreen: React.FC = () => {
   const showFocusReticle = useCallback(
     (x: number, y: number) => {
       setFocusPoint({ x, y });
+      // Trigger a crisp hardware autofocus pulse (lock briefly, then resume continuous AF)
+      setAutofocusLock('on');
+      if (afTimerRef.current) clearTimeout(afTimerRef.current);
+      afTimerRef.current = setTimeout(() => {
+        setAutofocusLock('off');
+      }, 2200);
       focusOpacity.setValue(1);
       focusScale.setValue(1.25);
       Animated.parallel([
@@ -438,6 +472,7 @@ export const CameraScreen: React.FC = () => {
           }
           const delta = (dist - pinchStartDistRef.current) / 360;
           const nextZoom = Math.max(0, Math.min(0.85, pinchStartZoomRef.current + delta));
+          if (Math.abs(nextZoom - zoomRef.current) < 0.006) return;
           zoomRef.current = nextZoom;
           setZoomValue(nextZoom);
         },
@@ -516,6 +551,41 @@ export const CameraScreen: React.FC = () => {
     []
   );
 
+  const handleOpenQuickEdit = useCallback(() => setQuickFieldsOpen(true), []);
+  const handleCloseQuickFields = useCallback(() => setQuickFieldsOpen(false), []);
+  const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
+  const handleCloseGallery = useCallback(() => setGalleryOpen(false), []);
+  const handleClosePreview = useCallback(() => setPreviewItem(null), []);
+  const handleRefreshGps = useCallback(() => {
+    showToast('CHECKING GPS...', 1500);
+    void location.refreshLocation().then((msg) => showToast(msg, 2200));
+  }, [location, showToast]);
+  const handleStartScan = useCallback(() => {
+    setQuickFieldsOpen(false);
+    setSettingsOpen(false);
+    setScanMode(true);
+  }, []);
+  const handleOpenSettingsFromQuick = useCallback(() => {
+    setQuickFieldsOpen(false);
+    setSettingsOpen(true);
+  }, []);
+  const handleResetSettings = useCallback(() => {
+    updateConfig(DEFAULT_CONFIG);
+    showToast('RESET TO DEFAULTS');
+  }, [showToast, updateConfig]);
+  const handleSelectGalleryItem = useCallback((item: CapturedMediaItem) => {
+    setGalleryOpen(false);
+    setPreviewItem(item);
+  }, []);
+  const handleUseGhost = useCallback(
+    (uri: string) => {
+      setGhostUri(uri);
+      setPreviewItem(null);
+      showToast('GHOST ALIGNMENT ON', 1600);
+    },
+    [showToast]
+  );
+
   const triggerShutterFlash = useCallback(() => {
     shutterFlash.setValue(0.3);
     shutterPulse.setValue(0.88);
@@ -535,7 +605,8 @@ export const CameraScreen: React.FC = () => {
     ]).start();
   }, [shutterFlash, shutterPulse]);
 
-  const bottomSafePad = insets.bottom + 8;
+  const bottomSafePad = Math.max(insets.bottom, 10) + 6;
+  const topSafePad = Math.max(insets.top, 8) + 4;
 
   // True full-bleed camera dimensions (edge-to-edge maximum live view!)
   const viewfinderWidth = winWidth;
@@ -543,7 +614,7 @@ export const CameraScreen: React.FC = () => {
 
   // Safe inner inset box inside full-bleed view — dynamically expands when Presets Bar is shown
   const presetsExtraH = config.showPresetsBar ? 44 : 0;
-  const watermarkSafeTop = insets.top + 54;
+  const watermarkSafeTop = topSafePad + 48;
   const watermarkSafeBottom = bottomSafePad + 130 + presetsExtraH;
 
   const compositePhotoWithWatermark = useCallback(
@@ -647,7 +718,7 @@ export const CameraScreen: React.FC = () => {
           } finally {
             setPendingComposite(null);
           }
-        }, 60);
+        }, 16);
       });
     },
     [pendingComposite]
@@ -673,6 +744,53 @@ export const CameraScreen: React.FC = () => {
     },
     [runCompositeCapture]
   );
+
+  // Automatically pick the highest native sensor pictureSize matching the chosen aspect ratio
+  const pickBestPictureSize = useCallback(async () => {
+    if (!cameraRef.current || Platform.OS === 'web') return;
+    try {
+      const sizes = await cameraRef.current.getAvailablePictureSizesAsync();
+      if (!Array.isArray(sizes) || sizes.length === 0) {
+        setBestPictureSize(undefined);
+        return;
+      }
+      const targetRatio =
+        config.aspectRatio === '1:1'
+          ? 1
+          : config.aspectRatio === '16:9'
+            ? 16 / 9
+            : 4 / 3;
+      const parsed = sizes
+        .map((raw) => {
+          const [wStr, hStr] = raw.split('x');
+          const w = Number(wStr);
+          const h = Number(hStr);
+          if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+          const long = Math.max(w, h);
+          const short = Math.min(w, h);
+          const ratio = long / short;
+          return { raw, pixels: w * h, long, ratioDiff: Math.abs(ratio - targetRatio) };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        // Stay within safe memory/decoder bounds (~16MP max so mid-range phones never lag/OOM)
+        .filter((x) => x.long <= 4608 && x.ratioDiff < 0.14);
+
+      if (parsed.length === 0) {
+        setBestPictureSize(undefined);
+        return;
+      }
+      parsed.sort((a, b) => b.pixels - a.pixels);
+      setBestPictureSize(parsed[0].raw);
+    } catch {
+      setBestPictureSize(undefined);
+    }
+  }, [config.aspectRatio]);
+
+  useEffect(() => {
+    if (cameraReady) {
+      void pickBestPictureSize();
+    }
+  }, [cameraReady, facing, pickBestPictureSize]);
 
   const executePhotoCapture = useCallback(async () => {
     if (!cameraRef.current || !cameraReady || capturing) return;
@@ -731,7 +849,7 @@ export const CameraScreen: React.FC = () => {
       }
 
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.98,
+        quality: 1,
         skipProcessing: false,
         shutterSound: config.shutterSound,
         exif: config.embedExif,
@@ -741,13 +859,25 @@ export const CameraScreen: React.FC = () => {
             : undefined,
       });
 
-      const stamped = await compositePhotoWithWatermark(
-        photo.uri,
-        photo.width,
-        photo.height,
-        snapshot,
-        { ...config }
-      );
+      let stamped: { uri: string; width: number; height: number };
+      try {
+        stamped = await compositePhotoWithWatermark(
+          photo.uri,
+          photo.width,
+          photo.height,
+          snapshot,
+          { ...config }
+        );
+      } catch {
+        // Safe fallback on low-RAM phones if 3840px capture hits memory ceiling
+        stamped = await compositePhotoWithWatermark(
+          photo.uri,
+          photo.width,
+          photo.height,
+          snapshot,
+          { ...config, exportResolution: 'high' }
+        );
+      }
 
       // Re-inject real GPS, altitude, timestamp & audit EXIF into the stamped JPEG
       // (react-native-view-shot renders a fresh JPEG and drops source EXIF tags)
@@ -1050,7 +1180,17 @@ export const CameraScreen: React.FC = () => {
   // Camera permission onboarding
   if (!cameraPermission.granted) {
     return (
-      <View style={styles.centerScreen}>
+      <View
+        style={[
+          styles.centerScreen,
+          {
+            paddingTop: topSafePad,
+            paddingBottom: bottomSafePad,
+            paddingLeft: Math.max(24, insets.left),
+            paddingRight: Math.max(24, insets.right),
+          },
+        ]}
+      >
         <View style={styles.permissionCard}>
           <Ionicons name="aperture-outline" size={38} color={COLORS.accent} />
           <Text style={styles.permissionTitle}>CAMERA ACCESS</Text>
@@ -1114,11 +1254,13 @@ export const CameraScreen: React.FC = () => {
             }
             enableTorch={torch && facing === 'back'}
             mode={mode}
+            autofocus={autofocusLock}
             videoQuality="1080p"
             mute={config.muteVideo}
             mirror={config.mirrorFront}
             zoom={zoomValue}
-            ratio={config.aspectRatio}
+            pictureSize={bestPictureSize}
+            ratio={bestPictureSize ? undefined : config.aspectRatio}
             onCameraReady={() => setCameraReady(true)}
             onMountError={(e) => showToast(e.message || 'CAMERA ERROR', 3200)}
             barcodeScannerSettings={
@@ -1214,7 +1356,7 @@ export const CameraScreen: React.FC = () => {
             <WatermarkOverlay
               config={config}
               telemetry={telemetry}
-              onQuickEdit={() => setQuickFieldsOpen(true)}
+              onQuickEdit={handleOpenQuickEdit}
             />
           </View>
 
@@ -1227,7 +1369,7 @@ export const CameraScreen: React.FC = () => {
 
           {/* Recording indicator */}
           {recording && (
-            <View style={[styles.recBadge, { top: insets.top + 56 }]}>
+            <View style={[styles.recBadge, { top: topSafePad + 48 }]}>
               <View style={styles.recDot} />
               <Text style={styles.recText}>
                 REC {formatRecordingDuration(recordSeconds)}
@@ -1237,7 +1379,7 @@ export const CameraScreen: React.FC = () => {
 
           {/* Toast Pill (offset cleanly below REC badge so they NEVER overlap) */}
           {ghostUri && !scanMode && (
-            <View style={[styles.ghostPill, { top: insets.top + 56 }]}>
+            <View style={[styles.ghostPill, { top: topSafePad + 48 }]}>
               <Pressable
                 onPress={() =>
                   setGhostOpacity((prev) => (prev < 0.35 ? 0.45 : prev < 0.55 ? 0.2 : 0.28))
@@ -1256,7 +1398,7 @@ export const CameraScreen: React.FC = () => {
           {scanMode && (
             <Pressable
               onPress={() => setScanMode(false)}
-              style={[styles.scanCancelBtn, { top: insets.top + 56 }]}
+              style={[styles.scanCancelBtn, { top: topSafePad + 48 }]}
             >
               <Text style={styles.scanCancelText}>CANCEL SCAN</Text>
             </Pressable>
@@ -1267,7 +1409,7 @@ export const CameraScreen: React.FC = () => {
               style={[
                 styles.toastPill,
                 {
-                  top: insets.top + (recording ? 90 : 56),
+                  top: topSafePad + (recording ? 82 : 48),
                   opacity: toastAnim,
                   transform: [
                     {
@@ -1314,9 +1456,9 @@ export const CameraScreen: React.FC = () => {
         style={[
           styles.topBarFloating,
           {
-            top: insets.top,
-            left: Math.max(12, insets.left),
-            right: Math.max(12, insets.right),
+            top: topSafePad,
+            left: Math.max(12, insets.left + 6),
+            right: Math.max(12, insets.right + 6),
           },
         ]}
       >
@@ -1392,19 +1534,29 @@ export const CameraScreen: React.FC = () => {
           <View />
         )}
 
-        {/* OBVIOUS, LABELED LIQUID GLASS SETTINGS BUTTON */}
-        <GlassPressable
-          onPress={() => setSettingsOpen(true)}
-          style={styles.topSettingsPill}
-        >
-          <Ionicons name="options-outline" size={14} color={COLORS.accent} />
-          <Text
-            maxFontSizeMultiplier={MAX_CHROME_FONT_SCALE}
-            style={styles.topSettingsText}
+        {/* QUICK EDIT + SETTINGS PILLS */}
+        <View style={styles.topRightActions}>
+          <GlassPressable
+            onPress={() => setQuickFieldsOpen(true)}
+            style={styles.topEditBtn}
+            accessibilityLabel="Quick edit stamp fields"
           >
-            SETTINGS
-          </Text>
-        </GlassPressable>
+            <Ionicons name="create-outline" size={16} color={COLORS.textPrimary} />
+          </GlassPressable>
+          <GlassPressable
+            onPress={() => setSettingsOpen(true)}
+            style={styles.topSettingsPill}
+            accessibilityLabel="Open settings"
+          >
+            <Ionicons name="options-outline" size={14} color={COLORS.accent} />
+            <Text
+              maxFontSizeMultiplier={MAX_CHROME_FONT_SCALE}
+              style={styles.topSettingsText}
+            >
+              SETTINGS
+            </Text>
+          </GlassPressable>
+        </View>
       </View>
 
       {/* UNIFIED APPLE LIQUID GLASS BOTTOM DOCK */}
@@ -1460,6 +1612,7 @@ export const CameraScreen: React.FC = () => {
                       onPress={() => {
                         zoomRef.current = step.value;
                         setZoomValue(step.value);
+                        showToast(`ZOOM ${formatZoomLabel(step.value)}`, 900);
                       }}
                       style={[styles.zoomBtn, active && styles.zoomBtnActive]}
                     >
@@ -1642,7 +1795,7 @@ export const CameraScreen: React.FC = () => {
               ref={compositeRef}
               options={{
                 format: 'jpg',
-                quality: 0.98,
+                quality: 1,
                 result: 'tmpfile',
                 width: pendingComposite.exportPxW,
                 height: totalExportH,
@@ -1738,43 +1891,32 @@ export const CameraScreen: React.FC = () => {
         );
       })()}
 
-      {/* 3-DOT QUICK FIELDS EDITOR SHEET */}
-      <QuickFieldsSheet
-        visible={quickFieldsOpen}
-        config={config}
-        telemetry={telemetry}
-        onChange={updateConfig}
-        onRefreshGps={() => {
-          showToast('CHECKING GPS...', 1500);
-          void location.refreshLocation().then((msg) => showToast(msg, 2200));
-        }}
-        onStartScan={() => {
-          setQuickFieldsOpen(false);
-          setScanMode(true);
-        }}
-        onOpenSettings={() => {
-          setQuickFieldsOpen(false);
-          setSettingsOpen(true);
-        }}
-        onClose={() => setQuickFieldsOpen(false)}
-      />
+      {/* 3-DOT QUICK FIELDS EDITOR SHEET (mounted only when open for 0 idle overhead) */}
+      {quickFieldsOpen && (
+        <QuickFieldsSheet
+          visible={quickFieldsOpen}
+          config={config}
+          telemetry={telemetry}
+          onChange={updateConfig}
+          onRefreshGps={handleRefreshGps}
+          onStartScan={handleStartScan}
+          onOpenSettings={handleOpenSettingsFromQuick}
+          onClose={handleCloseQuickFields}
+        />
+      )}
 
-      {/* SOLID OPAQUE STAMP STUDIO SETTINGS MODAL */}
-      <SettingsSheet
-        visible={settingsOpen}
-        config={config}
-        telemetry={telemetry}
-        onChange={updateConfig}
-        onStartScan={() => {
-          setSettingsOpen(false);
-          setScanMode(true);
-        }}
-        onClose={() => setSettingsOpen(false)}
-        onReset={() => {
-          updateConfig(DEFAULT_CONFIG);
-          showToast('RESET TO DEFAULTS');
-        }}
-      />
+      {/* SOLID OPAQUE STAMP STUDIO SETTINGS MODAL (mounted only when open) */}
+      {settingsOpen && (
+        <SettingsSheet
+          visible={settingsOpen}
+          config={config}
+          telemetry={telemetry}
+          onChange={updateConfig}
+          onStartScan={handleStartScan}
+          onClose={handleCloseSettings}
+          onReset={handleResetSettings}
+        />
+      )}
 
       {/* BATTERY SAVER VEIL (DOUBLE-TAP TO WAKE) */}
       {batterySaver && (
@@ -1789,31 +1931,28 @@ export const CameraScreen: React.FC = () => {
         </Pressable>
       )}
 
-      {/* IN-APP GALLERY MODAL */}
-      <GalleryModal
-        visible={galleryOpen}
-        items={galleryItems}
-        onClose={() => setGalleryOpen(false)}
-        onSelect={(item) => {
-          setGalleryOpen(false);
-          setPreviewItem(item);
-        }}
-        onDelete={deleteFromGallery}
-      />
+      {/* IN-APP GALLERY MODAL (mounted only when open) */}
+      {galleryOpen && (
+        <GalleryModal
+          visible={galleryOpen}
+          items={galleryItems}
+          onClose={handleCloseGallery}
+          onSelect={handleSelectGalleryItem}
+          onDelete={deleteFromGallery}
+        />
+      )}
 
-      {/* REVIEW / SAVE MODAL */}
-      <CapturePreviewModal
-        item={previewItem}
-        onClose={() => setPreviewItem(null)}
-        onSave={handleManualSave}
-        onUseGhost={(uri) => {
-          setGhostUri(uri);
-          setPreviewItem(null);
-          showToast('GHOST ALIGNMENT ON', 1600);
-        }}
-        onDelete={deleteFromGallery}
-        saving={savingPreview}
-      />
+      {/* REVIEW / SAVE MODAL (mounted only when open) */}
+      {previewItem && (
+        <CapturePreviewModal
+          item={previewItem}
+          onClose={handleClosePreview}
+          onSave={handleManualSave}
+          onUseGhost={handleUseGhost}
+          onDelete={deleteFromGallery}
+          saving={savingPreview}
+        />
+      )}
     </View>
   );
 };
@@ -2191,6 +2330,19 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
     paddingHorizontal: 18,
     backgroundColor: COLORS.bg,
+  },
+  topRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  topEditBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...GLASS_PILL,
   },
   topSettingsPill: {
     flexDirection: 'row',

@@ -14,6 +14,8 @@ interface MiniMapOverlayProps {
   visible: boolean;
   scaleMultiplier?: number;
   forExport?: boolean;
+  textColor?: string;
+  accentColor?: string;
   onTilesReady?: () => void;
 }
 
@@ -72,8 +74,12 @@ export const MiniMapOverlay: React.FC<MiniMapOverlayProps> = React.memo(({
   visible,
   scaleMultiplier = 1,
   forExport = false,
+  textColor,
+  accentColor,
   onTilesReady,
 }) => {
+  const ink = textColor || '#F5F5F7';
+  const pinColor = accentColor || COLORS.accent;
   const boxSize = Math.round((SIZE_MAP[size] ?? SIZE_MAP.sm) * scaleMultiplier);
   const loadedKeysRef = useRef<Set<string>>(new Set());
 
@@ -131,8 +137,8 @@ export const MiniMapOverlay: React.FC<MiniMapOverlayProps> = React.memo(({
           },
         ]}
       >
-        <Text style={[styles.placeholderText, { fontSize: 10 * scaleMultiplier }]}>MAP</Text>
-        <Text style={[styles.placeholderSub, { fontSize: 7.5 * scaleMultiplier }]}>NO FIX</Text>
+        <Text style={[styles.placeholderText, { fontSize: 10 * scaleMultiplier, color: ink }]}>MAP</Text>
+        <Text style={[styles.placeholderSub, { fontSize: 7.5 * scaleMultiplier, color: ink, opacity: 0.85 }]}>NO FIX</Text>
       </View>
     );
   }
@@ -211,6 +217,7 @@ export const MiniMapOverlay: React.FC<MiniMapOverlayProps> = React.memo(({
               height: 18 * scaleMultiplier,
               borderRadius: 9 * scaleMultiplier,
               borderWidth: Math.max(1.2, 1.5 * scaleMultiplier),
+              borderColor: pinColor,
             },
           ]}
         />
@@ -221,6 +228,7 @@ export const MiniMapOverlay: React.FC<MiniMapOverlayProps> = React.memo(({
               width: 5 * scaleMultiplier,
               height: 5 * scaleMultiplier,
               borderRadius: 2.5 * scaleMultiplier,
+              backgroundColor: pinColor,
             },
           ]}
         />
@@ -237,6 +245,7 @@ export const MiniMapOverlay: React.FC<MiniMapOverlayProps> = React.memo(({
           style={[
             styles.badgeText,
             {
+              color: ink,
               fontSize: 7.5 * scaleMultiplier,
               paddingHorizontal: 3 * scaleMultiplier,
               borderRadius: 2 * scaleMultiplier,
@@ -249,6 +258,8 @@ export const MiniMapOverlay: React.FC<MiniMapOverlayProps> = React.memo(({
           style={[
             styles.osmText,
             {
+              color: ink,
+              opacity: 0.88,
               fontSize: 6.5 * scaleMultiplier,
               paddingHorizontal: 2.5 * scaleMultiplier,
               borderRadius: 2 * scaleMultiplier,
