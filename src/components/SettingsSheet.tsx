@@ -12,8 +12,6 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { File, Paths } from 'expo-file-system';
-import * as ImagePicker from 'expo-image-picker';
 import { useSafeInsets } from '../hooks/useSafeInsets';
 import { COLORS, FONTS, RADII } from '../theme/tokens';
 import {
@@ -62,6 +60,7 @@ import {
   TIMESTAMP_FORMATS,
 } from '../utils/formats';
 import { formatWeather } from '../hooks/useWeather';
+import { pickCustomLogo } from '../utils/logoPicker';
 import { loadProfiles, saveProfiles, type SavedProfile } from '../utils/storage';
 import { AboutModal } from './AboutModal';
 import { showAlert } from './AppAlert';
@@ -308,40 +307,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   }, [formatFilter]);
 
   const pickLogo = async () => {
-    try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        showAlert(
-          'Photos Permission Required',
-          'Please allow Photos access so you can select a custom logo.'
-        );
-        return;
-      }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        quality: 0.9,
-      });
-      if (!result.canceled && result.assets.length > 0) {
-        const pickedUri = result.assets[0].uri;
-        let persistentUri = pickedUri;
-        if (Platform.OS !== 'web') {
-          try {
-            const rawExt = pickedUri.split('?')[0].split('.').pop()?.toLowerCase() ?? 'png';
-            const ext = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : 'png';
-            const src = new File(pickedUri);
-            const dest = new File(Paths.document, `custom-logo.${ext}`);
-            await src.copy(dest, { overwrite: true });
-            persistentUri = dest.uri;
-          } catch {
-            // Fall back to picker URI if copying fails
-          }
-        }
-        onChange({ logoUri: persistentUri });
-      }
-    } catch (err) {
-      const msg = err instanceof Error && err.message ? err.message : 'Unable to pick logo image.';
-      showAlert('Logo Upload Failed', msg);
+    const uri = await pickCustomLogo(config.logoUri);
+    if (uri) {
+      onChange({ logoUri: uri });
     }
   };
 

@@ -61,6 +61,7 @@ import { showAlert } from './AppAlert';
 import { CapturePreviewModal } from './CapturePreviewModal';
 import { GalleryModal } from './GalleryModal';
 import { GlassPressable } from './GlassPressable';
+import { QuickFieldsSheet } from './QuickFieldsSheet';
 import { SettingsSheet } from './SettingsSheet';
 import { SpiritLevel } from './SpiritLevel';
 import { WatermarkOverlay } from './WatermarkOverlay';
@@ -139,6 +140,7 @@ export const CameraScreen: React.FC = () => {
   const [cameraReady, setCameraReady] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quickFieldsOpen, setQuickFieldsOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [scanMode, setScanMode] = useState(false);
   const [ghostUri, setGhostUri] = useState<string | null>(null);
@@ -1200,7 +1202,7 @@ export const CameraScreen: React.FC = () => {
 
           {/* LIVE WATERMARK + MINI-MAP + COMPASS INSIDE SAFE FRAME */}
           <View
-            pointerEvents="none"
+            pointerEvents="box-none"
             style={{
               position: 'absolute',
               left: insets.left,
@@ -1209,7 +1211,11 @@ export const CameraScreen: React.FC = () => {
               bottom: watermarkSafeBottom,
             }}
           >
-            <WatermarkOverlay config={config} telemetry={telemetry} />
+            <WatermarkOverlay
+              config={config}
+              telemetry={telemetry}
+              onQuickEdit={() => setQuickFieldsOpen(true)}
+            />
           </View>
 
           {/* Self-Timer Countdown */}
@@ -1732,6 +1738,27 @@ export const CameraScreen: React.FC = () => {
         );
       })()}
 
+      {/* 3-DOT QUICK FIELDS EDITOR SHEET */}
+      <QuickFieldsSheet
+        visible={quickFieldsOpen}
+        config={config}
+        telemetry={telemetry}
+        onChange={updateConfig}
+        onRefreshGps={() => {
+          showToast('CHECKING GPS...', 1500);
+          void location.refreshLocation().then((msg) => showToast(msg, 2200));
+        }}
+        onStartScan={() => {
+          setQuickFieldsOpen(false);
+          setScanMode(true);
+        }}
+        onOpenSettings={() => {
+          setQuickFieldsOpen(false);
+          setSettingsOpen(true);
+        }}
+        onClose={() => setQuickFieldsOpen(false)}
+      />
+
       {/* SOLID OPAQUE STAMP STUDIO SETTINGS MODAL */}
       <SettingsSheet
         visible={settingsOpen}
@@ -2169,8 +2196,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    height: 34,
     paddingHorizontal: 11,
-    paddingVertical: 6,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.accentDim,
     borderWidth: 1,

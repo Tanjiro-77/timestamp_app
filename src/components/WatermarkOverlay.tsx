@@ -1,5 +1,18 @@
 import React from 'react';
-import { Image, Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text as RNText,
+  type TextProps,
+  View,
+  type ViewStyle,
+} from 'react-native';
+
+/** Locks stamp typography so box size & wrapping stay identical on every phone. */
+const Text: React.FC<TextProps> = (props) => <RNText allowFontScaling={false} {...props} />;
+import { Ionicons } from '@expo/vector-icons';
 import { COLORS, FONT_SCALE_MAP, FONTS, LOGO_SIZE_MAP } from '../theme/tokens';
 import {
   BG_COLORS,
@@ -32,6 +45,7 @@ interface WatermarkOverlayProps {
   scaleMultiplier?: number;
   onMapReady?: () => void;
   onCornerLogoReady?: () => void;
+  onQuickEdit?: () => void;
 }
 
 function resolveFontFamily(id: FontFamilyId): string {
@@ -77,7 +91,9 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
   scaleMultiplier = 1,
   onMapReady,
   onCornerLogoReady,
+  onQuickEdit,
 }) => {
+  const showQuickEdit = !forExport && Boolean(onQuickEdit);
   const scale = (FONT_SCALE_MAP[config.fontScale] ?? 1) * scaleMultiplier;
   const logoSize = (LOGO_SIZE_MAP[config.logoSize] ?? 36) * scaleMultiplier;
   const primaryFont = resolveFontFamily(config.fontFamily);
@@ -367,9 +383,10 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
   if (config.template === 'technical') {
     const isTop = config.position.startsWith('top');
     return (
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <View pointerEvents={showQuickEdit ? 'box-none' : 'none'} style={StyleSheet.absoluteFill}>
         {renderIndependentOverlays()}
         <View
+          pointerEvents={showQuickEdit ? 'box-none' : 'none'}
           style={[
             styles.technicalWrapper,
             isTop ? styles.technicalTop : styles.technicalBottom,
@@ -377,6 +394,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
           ]}
         >
           <View
+            pointerEvents={showQuickEdit ? 'box-none' : 'none'}
             style={[
               styles.technicalBar,
               {
@@ -389,6 +407,16 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
               },
             ]}
           >
+            {showQuickEdit && (
+              <Pressable
+                onPress={onQuickEdit}
+                hitSlop={10}
+                accessibilityLabel="Edit stamp fields"
+                style={styles.quickEditDots}
+              >
+                <Ionicons name="ellipsis-vertical" size={14} color={COLORS.accent} />
+              </Pressable>
+            )}
             {config.showAccentBar && (
               <View
                 style={{
@@ -520,7 +548,10 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                 </View>
               </View>
 
-              <View style={styles.technicalRight}>
+              <View
+                pointerEvents="none"
+                style={[styles.technicalRight, showQuickEdit && { paddingRight: 26 }]}
+              >
                 {addressString && (
                   <Text
                     numberOfLines={1}
@@ -606,10 +637,14 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
     config.showAccentBar && effectiveAlign === 'right' && (isCard || usePlate);
 
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <View pointerEvents={showQuickEdit ? 'box-none' : 'none'} style={StyleSheet.absoluteFill}>
       {renderIndependentOverlays()}
-      <View style={[containerAlignStyle, { opacity: config.opacity }]}>
+      <View
+        pointerEvents={showQuickEdit ? 'box-none' : 'none'}
+        style={[containerAlignStyle, { opacity: config.opacity }]}
+      >
         <View
+          pointerEvents={showQuickEdit ? 'box-none' : 'none'}
           style={[
             styles.stampBox,
             {
@@ -627,6 +662,16 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
             plateBorder,
           ]}
         >
+          {showQuickEdit && (
+            <Pressable
+              onPress={onQuickEdit}
+              hitSlop={10}
+              accessibilityLabel="Edit stamp fields"
+              style={styles.quickEditDots}
+            >
+              <Ionicons name="ellipsis-vertical" size={14} color={COLORS.accent} />
+            </Pressable>
+          )}
           {(() => {
             const orderedRows: StampRowId[] =
               Array.isArray(config.rowOrder) && config.rowOrder.length > 0
@@ -652,6 +697,7 @@ export const WatermarkOverlay: React.FC<WatermarkOverlayProps> = ({
                                 ? 'center'
                                 : 'flex-start',
                           marginBottom: 4 * scaleMultiplier,
+                          paddingRight: showQuickEdit ? 26 : 0,
                         },
                       ]}
                     >
@@ -1191,5 +1237,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 0.75,
     borderColor: 'rgba(0, 0, 0, 0.14)',
+  },
+  quickEditDots: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(10, 12, 18, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 12,
   },
 });
